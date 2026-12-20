@@ -1,20 +1,20 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  ActivityIndicator,
-  Alert,
-  KeyboardAvoidingView,
-  Platform,
-  SafeAreaView,
-  ScrollView,
-  StatusBar,
-  StyleSheet,
+  View,
   Text,
   TextInput,
-  TouchableOpacity,
-  View,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  SafeAreaView,
+  KeyboardAvoidingView,
+  Platform,
+  Alert,
+  ActivityIndicator,
 } from 'react-native';
-
+import { StatusBar } from 'expo-status-bar';
+import { WebView } from 'react-native-webview';
 import { supabase } from './lib/supabase';
 import VoiceChat from './lib/VoiceChat';
 
@@ -22,137 +22,82 @@ const COLORS = {
   bg: '#0B0813',
   panel: '#171222',
   panel2: '#211832',
-  purple: '#8955D8',
-  purple2: '#6339A5',
+  purple: '#8655CF',
   text: '#FFFFFF',
-  muted: '#A99CB9',
-  red: '#C94D62',
-  border: '#302440',
+  muted: '#A99BBE',
+  red: '#B83C55',
 };
 
 export default function App() {
   const [session, setSession] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [screen, setScreen] = useState('home');
-  const [room, setRoom] = useState(null);
+  const [screen, setScreen] = useState('auth');
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [username, setUsername] = useState('');
+  const [busy, setBusy] = useState(false);
 
+  const [roomName, setRoomName] = useState('Наша комната');
   const [roomCode, setRoomCode] = useState('');
-  const [roomName, setRoomName] = useState('');
+  const [room, setRoom] = useState(null);
 
   const [messages, setMessages] = useState([]);
-  const [message, setMessage] = useState('');
+  const [messageText, setMessageText] = useState('');
 
   const [mediaUrl, setMediaUrl] = useState('');
   const [mediaType, setMediaType] = useState('youtube');
-  const [playback, setPlayback] = useState({
-    position_seconds: 0,
-    is_playing: false,
-  });
+  const [playerHtml, setPlayerHtml] = useState('');
+  const [playing, setPlaying] = useState(false);
+  const [playbackPosition, setPlaybackPosition] = useState(0);
 
-  const chatScroll = useRef(null);
-  const playerChannel = useRef(null);
-  const chatChannel = useRef(null);
-  const playbackTimer = useRef(null);
-
-  const user = session?.user;
+  const webview = useRef(null);
+  const scrollRef = useRef(null);
 
   useEffect(() => {
-    let mounted = true;
-
     supabase.auth.getSession().then(({ data, error }) => {
-      if (!mounted) return;
-      if (error) console.log(error);
-      setSession(data?.session ?? null);
+      if (error) console.log(error.message);
+      setSession(data?.session || null);
       setLoading(false);
+      if (data?.session) setScreen('home');
     });
 
-    const { data: listener } = supabase.auth.onAuthStateChange(
-      (_event, nextSession) => {
-        setSession(nextSession);
-      }
-    );
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((_event, newSession) => {
+      setSession(newSession);
+      setScreen(newSession ? 'home' : 'auth');
+    });
 
-    return () => {
-      mounted = false;
-      listener.subscription.unsubscribe();
-    };
+    return () => subscription.unsubscribe();
   }, []);
 
   useEffect(() => {
-    if (!room?.id || !user?.id) return;
+    if (!room?.id) return;
 
-    loadRoomData();
-    subscribeChat();
-    subscribePlayback();
+    loadMessages();
 
-    return () => {
-      if (chatChannel.current) {
-        supabase.removeChannel(chatChannel.current);
-        chatChannel.current = null;
-      }
-
-      if (playerChannel.current) {
-        supabase.removeChannel(playerChannel.current);
-        playerChannel.current = null;
-      }
-
-      clearInterval(playbackTimer.current);
-    };
-  }, [room?.id, user?.id]);
-
-  async function loadRoomData() {
-    const { data: chatData, error: chatError } = await supabase
-      .from('messages')
-      .select('*')
-      .eq('room_id', room.id)
-      .order('created_at', { ascending: true })
-      .limit(100);
-
-    if (!chatError) setMessages(chatData || []);
-
-    const { data: stateData, error: stateError } = await supabase
-      .from('playback_state')
-      .select('*')
-      .eq('room_id', room.id)
-      .maybeSingle();
-
-    if (!stateError && stateData) {
-      setPlayback(stateData);
-      setMediaUrl(stateData.media_url || '');
-      setMediaType(stateData.media_type || 'youtube');
-    }
-  }
-
-  function subscribeChat() {
-    chatChannel.current = supabase
-      .channel(`chat:${room.id}`)
+    const channel = supabase
+      .channel(`motodyana-room-${room.id}`)
       .on(
         'postgres_changes',
         {
-          event: 'INSERT',
+          event: '*',
           schema: 'public',
           table: 'messages',
-          filter: `room_id=eq.${room.id}`,
         },
         payload => {
-          setMessages(previous => {
-            if (previous.some(item => item.id === payload.new.id)) {
-              return previous;
+          if (payload.eventType === 'INSERT') {
+            if (payload.new.room_id === room.id) {
+              setMessages(previous => {
+                if (previous.some(item => item.id === payload.new.id)) {
+                  return previous;
+                }
+                return [...previous, payload.new];
+              });
             }
-            return [...previous, payload.new];
-          });
+          }
         }
       )
-      .subscribe();
-  }
-
-  function subscribePlayback() {
-    playerChannel.current = supabase
-      .channel(`playback:${room.id}`)
       .on(
         'postgres_changes',
         {
@@ -162,112 +107,142 @@ export default function App() {
           filter: `room_id=eq.${room.id}`,
         },
         payload => {
-          if (payload.new) {
-            setPlayback(payload.new);
-            setMediaUrl(payload.new.media_url || '');
-            setMediaType(payload.new.media_type || 'youtube');
+          if (payload.new?.room_id === room.id) {
+            applyRemotePlayback(payload.new);
           }
         }
       )
       .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [room?.id]);
+
+  async function loadMessages() {
+    const { data, error } = await supabase
+      .from('messages')
+      .select('*')
+      .eq('room_id', room.id)
+      .order('created_at', { ascending: true })
+      .limit(100);
+
+    if (error) {
+      console.log('Messages:', error.message);
+      return;
+    }
+
+    setMessages(data || []);
   }
 
   async function signIn() {
     if (!email.trim() || !password) {
-      return Alert.alert('Ошибка', 'Заполни почту и пароль.');
+      Alert.alert('МОТОДЯНА', 'Заполни почту и пароль.');
+      return;
     }
 
-    setLoading(true);
+    setBusy(true);
 
     const { error } = await supabase.auth.signInWithPassword({
       email: email.trim(),
       password,
     });
 
-    setLoading(false);
+    setBusy(false);
 
     if (error) Alert.alert('Ошибка входа', error.message);
   }
 
   async function signUp() {
-    if (!email.trim() || password.length < 6) {
-      return Alert.alert(
-        'Ошибка',
-        'Укажи почту и пароль минимум из 6 символов.'
-      );
+    if (!email.trim() || !password) {
+      Alert.alert('МОТОДЯНА', 'Заполни почту и пароль.');
+      return;
     }
 
-    setLoading(true);
+    if (password.length < 6) {
+      Alert.alert('МОТОДЯНА', 'Пароль должен содержать минимум 6 символов.');
+      return;
+    }
+
+    setBusy(true);
 
     const { data, error } = await supabase.auth.signUp({
       email: email.trim(),
       password,
-      options: {
-        data: {
-          username: username.trim() || email.split('@')[0],
-        },
-      },
     });
 
-    setLoading(false);
+    setBusy(false);
 
     if (error) {
-      return Alert.alert('Ошибка регистрации', error.message);
-    }
-
-    if (!data.session) {
+      Alert.alert('Ошибка регистрации', error.message);
+    } else if (!data.session) {
       Alert.alert(
-        'Почти готово',
-        'Подтверди почту, затем войди в аккаунт.'
+        'Проверь почту',
+        'Возможно, нужно подтвердить регистрацию по ссылке из письма.'
       );
     }
   }
 
-  async function signOut() {
+  async function logout() {
     await leaveRoom();
     await supabase.auth.signOut();
-    setScreen('home');
+    setSession(null);
+    setScreen('auth');
+  }
+
+  function generateCode() {
+    return Math.random().toString(36).substring(2, 8).toUpperCase();
   }
 
   async function createRoom() {
-    if (!roomName.trim()) {
-      return Alert.alert('Комната', 'Введи название комнаты.');
-    }
+    if (!session?.user) return;
 
-    const code = Math.random().toString(36).slice(2, 8).toUpperCase();
+    setBusy(true);
+
+    const code = generateCode();
 
     const { data, error } = await supabase
       .from('rooms')
       .insert({
-        name: roomName.trim(),
         code,
-        owner_id: user.id,
+        name: roomName.trim() || 'Наша комната',
+        owner_id: session.user.id,
       })
       .select()
       .single();
 
     if (error) {
-      return Alert.alert('Ошибка', error.message);
+      setBusy(false);
+      Alert.alert('Ошибка создания комнаты', error.message);
+      return;
     }
 
     const { error: memberError } = await supabase
       .from('room_members')
       .insert({
         room_id: data.id,
-        user_id: user.id,
+        user_id: session.user.id,
       });
 
     if (memberError) {
-      return Alert.alert('Ошибка комнаты', memberError.message);
+      setBusy(false);
+      Alert.alert('Ошибка подключения', memberError.message);
+      return;
     }
 
-    await openRoom(data);
+    setBusy(false);
+    setRoom(data);
+    setMessages([]);
+    setScreen('room');
   }
 
   async function joinRoom() {
-    if (!roomCode.trim()) {
-      return Alert.alert('Комната', 'Введи код приглашения.');
+    if (!roomCode.trim() || !session?.user) {
+      Alert.alert('МОТОДЯНА', 'Введи код комнаты.');
+      return;
     }
+
+    setBusy(true);
 
     const { data, error } = await supabase
       .from('rooms')
@@ -276,7 +251,9 @@ export default function App() {
       .maybeSingle();
 
     if (error || !data) {
-      return Alert.alert('Не найдено', 'Комната с таким кодом не найдена.');
+      setBusy(false);
+      Alert.alert('Комната не найдена', error?.message || 'Проверь код.');
+      return;
     }
 
     const { error: memberError } = await supabase
@@ -284,185 +261,289 @@ export default function App() {
       .upsert(
         {
           room_id: data.id,
-          user_id: user.id,
+          user_id: session.user.id,
         },
-        {
-          onConflict: 'room_id,user_id',
-        }
+        { onConflict: 'room_id,user_id' }
       );
 
+    setBusy(false);
+
     if (memberError) {
-      return Alert.alert('Ошибка', memberError.message);
+      Alert.alert('Ошибка подключения', memberError.message);
+      return;
     }
 
-    await openRoom(data);
-  }
-
-  async function openRoom(data) {
     setRoom(data);
     setMessages([]);
     setScreen('room');
-
-    await supabase
-      .from('playback_state')
-      .upsert(
-        {
-          room_id: data.id,
-          media_type: 'youtube',
-          position_seconds: 0,
-          is_playing: false,
-        },
-        {
-          onConflict: 'room_id',
-          ignoreDuplicates: true,
-        }
-      );
   }
 
   async function leaveRoom() {
-    clearInterval(playbackTimer.current);
-
-    if (chatChannel.current) {
-      await supabase.removeChannel(chatChannel.current);
-      chatChannel.current = null;
-    }
-
-    if (playerChannel.current) {
-      await supabase.removeChannel(playerChannel.current);
-      playerChannel.current = null;
-    }
-
     setRoom(null);
     setMessages([]);
+    setPlayerHtml('');
+    setMediaUrl('');
     setScreen('home');
   }
 
   async function sendMessage() {
-    const text = message.trim();
-    if (!text || !room?.id) return;
+    if (!messageText.trim() || !room || !session?.user) return;
 
-    setMessage('');
+    const content = messageText.trim();
+    setMessageText('');
 
     const { error } = await supabase
       .from('messages')
       .insert({
         room_id: room.id,
-        user_id: user.id,
-        content: text,
+        user_id: session.user.id,
+        content,
       });
 
     if (error) {
-      setMessage(text);
-      Alert.alert('Ошибка отправки', error.message);
+      setMessageText(content);
+      Alert.alert('Не отправлено', error.message);
     }
   }
 
-  async function saveMedia() {
+  function youtubeId(url) {
+    const patterns = [
+      /youtu\.be\/([^?&/]+)/,
+      /youtube\.com\/watch\?v=([^?&]+)/,
+      /youtube\.com\/embed\/([^?&/]+)/,
+      /youtube\.com\/shorts\/([^?&/]+)/,
+    ];
+
+    for (const pattern of patterns) {
+      const match = url.match(pattern);
+      if (match) return match[1];
+    }
+
+    return null;
+  }
+
+  function makePlayerHtml(url, type) {
+    if (type === 'youtube') {
+      const id = youtubeId(url);
+
+      if (!id) {
+        Alert.alert('Ошибка', 'Не удалось распознать ссылку YouTube.');
+        return null;
+      }
+
+      return `
+        <!DOCTYPE html>
+        <html>
+        <head>
+          <meta name="viewport" content="width=device-width, initial-scale=1">
+          <style>
+            * { margin: 0; padding: 0; }
+            html, body { background: #000; width: 100%; height: 100%; }
+            #player { width: 100%; height: 100%; }
+          </style>
+        </head>
+        <body>
+          <div id="player"></div>
+          <script>
+            var tag = document.createElement('script');
+            tag.src = 'https://www.youtube.com/iframe_api';
+            document.head.appendChild(tag);
+
+            var player;
+
+            function onYouTubeIframeAPIReady() {
+              player = new YT.Player('player', {
+                width: '100%',
+                height: '100%',
+                videoId: '${id}',
+                playerVars: {
+                  playsinline: 1,
+                  controls: 1,
+                  rel: 0
+                }
+              });
+            }
+
+            function receiveCommand(command) {
+              if (!player) return;
+              if (command.type === 'play') player.playVideo();
+              if (command.type === 'pause') player.pauseVideo();
+              if (command.type === 'seek') player.seekTo(command.position, true);
+            }
+
+            document.addEventListener('message', function(e) {
+              receiveCommand(JSON.parse(e.data));
+            });
+
+            window.addEventListener('message', function(e) {
+              receiveCommand(JSON.parse(e.data));
+            });
+          </script>
+        </body>
+        </html>
+      `;
+    }
+
+    const safeUrl = url.replace(/&/g, '&amp;').replace(/"/g, '&quot;');
+
+    return `
+      <!DOCTYPE html>
+      <html>
+      <head>
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <style>
+          html, body { margin: 0; padding: 0; background: #000; height: 100%; }
+          video { width: 100%; height: 100%; }
+        </style>
+      </head>
+      <body>
+        <video id="video" controls playsinline src="${safeUrl}"></video>
+        <script>
+          var video = document.getElementById('video');
+
+          function receiveCommand(command) {
+            if (command.type === 'play') video.play();
+            if (command.type === 'pause') video.pause();
+            if (command.type === 'seek') video.currentTime = command.position;
+          }
+
+          document.addEventListener('message', function(e) {
+            receiveCommand(JSON.parse(e.data));
+          });
+
+          window.addEventListener('message', function(e) {
+            receiveCommand(JSON.parse(e.data));
+          });
+        </script>
+      </body>
+      </html>
+    `;
+  }
+
+  async function startMedia() {
     if (!mediaUrl.trim()) {
-      return Alert.alert('Видео', 'Вставь ссылку на видео.');
+      Alert.alert('МОТОДЯНА', 'Вставь ссылку на видео.');
+      return;
     }
 
+    const html = makePlayerHtml(mediaUrl.trim(), mediaType);
+    if (!html) return;
+
+    setPlayerHtml(html);
+
+    await updatePlayback({
+      media_url: mediaUrl.trim(),
+      media_type: mediaType,
+      is_playing: false,
+      position: 0,
+    });
+  }
+
+  async function updatePlayback(values) {
+    if (!room || !session?.user) return;
+
+    const payload = {
+      room_id: room.id,
+      updated_by: session.user.id,
+      ...values,
+    };
+
     const { error } = await supabase
       .from('playback_state')
-      .upsert(
-        {
-          room_id: room.id,
-          media_url: mediaUrl.trim(),
-          media_type: mediaType,
-          position_seconds: 0,
-          is_playing: false,
-        },
-        {
-          onConflict: 'room_id',
-        }
+      .upsert(payload, { onConflict: 'room_id' });
+
+    if (error) {
+      console.log('Playback update:', error.message);
+    }
+  }
+
+  function applyRemotePlayback(state) {
+    if (state.media_url && state.media_url !== mediaUrl) {
+      setMediaUrl(state.media_url);
+      setMediaType(state.media_type || 'youtube');
+
+      const html = makePlayerHtml(
+        state.media_url,
+        state.media_type || 'youtube'
       );
 
-    if (error) Alert.alert('Ошибка', error.message);
+      if (html) setPlayerHtml(html);
+    }
+
+    setPlaying(Boolean(state.is_playing));
+
+    if (typeof state.position === 'number') {
+      setPlaybackPosition(state.position);
+    }
   }
 
-  async function updatePlayback(isPlaying) {
-    const { error } = await supabase
-      .from('playback_state')
-      .upsert(
-        {
-          room_id: room.id,
-          media_url: mediaUrl,
-          media_type: mediaType,
-          position_seconds: playback.position_seconds || 0,
-          is_playing: isPlaying,
-        },
-        {
-          onConflict: 'room_id',
-        }
-      );
+  function sendPlayerCommand(type, position = 0) {
+    const command = JSON.stringify({ type, position });
 
-    if (error) Alert.alert('Ошибка', error.message);
+    webview.current?.postMessage(command);
+
+    if (type === 'play') setPlaying(true);
+    if (type === 'pause') setPlaying(false);
+
+    updatePlayback({
+      is_playing: type === 'play',
+      position,
+    });
   }
 
-  function copyRoomCode() {
-    Alert.alert('Код комнаты', room?.code || 'Нет кода');
-  }
-
-  function field(placeholder, value, onChangeText, secure = false) {
+  function renderButton(label, action, secondary = false) {
     return (
-      <TextInput
-        style={styles.input}
-        placeholder={placeholder}
-        placeholderTextColor={COLORS.muted}
-        value={value}
-        onChangeText={onChangeText}
-        secureTextEntry={secure}
-        autoCapitalize="none"
-      />
-    );
-  }
-
-  function button(title, onPress, secondary = false) {
-    return (
-      <TouchableOpacity
-        style={[
-          styles.button,
-          secondary && styles.secondaryButton,
-        ]}
-        onPress={onPress}
-        activeOpacity={0.8}
+      <Pressable
+        style={[styles.button, secondary && styles.secondaryButton]}
+        onPress={action}
+        disabled={busy}
       >
-        <Text style={styles.buttonText}>{title}</Text>
-      </TouchableOpacity>
+        <Text style={styles.buttonText}>{label}</Text>
+      </Pressable>
     );
   }
 
   if (loading) {
     return (
-      <SafeAreaView style={styles.center}>
+      <View style={styles.loading}>
         <ActivityIndicator size="large" color={COLORS.purple} />
-        <Text style={styles.muted}>МОТОДЯНА загружается...</Text>
-      </SafeAreaView>
+        <Text style={styles.muted}>МОТОДЯНА</Text>
+      </View>
     );
   }
 
-  if (!session) {
+  if (screen === 'auth') {
     return (
       <SafeAreaView style={styles.container}>
-        <StatusBar barStyle="light-content" />
-        <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-          style={styles.auth}
-        >
+        <StatusBar style="light" />
+        <View style={styles.center}>
           <Text style={styles.logo}>МОТОДЯНА</Text>
           <Text style={styles.subtitle}>ПОСЛЕДНИЙ ГАЗ</Text>
 
-          <View style={styles.panel}>
-            <Text style={styles.heading}>Твой аккаунт</Text>
+          <TextInput
+            style={styles.input}
+            placeholder="Электронная почта"
+            placeholderTextColor={COLORS.muted}
+            value={email}
+            onChangeText={setEmail}
+            autoCapitalize="none"
+            keyboardType="email-address"
+          />
 
-            {field('Имя', username, setUsername)}
-            {field('Электронная почта', email, setEmail)}
-            {field('Пароль', password, setPassword, true)}
+          <TextInput
+            style={styles.input}
+            placeholder="Пароль"
+            placeholderTextColor={COLORS.muted}
+            value={password}
+            onChangeText={setPassword}
+            secureTextEntry
+          />
 
-            {button('Войти', signIn)}
-            {button('Создать аккаунт', signUp, true)}
-          </View>
-        </KeyboardAvoidingView>
+          {renderButton('ВОЙТИ', signIn)}
+          {renderButton('СОЗДАТЬ АККАУНТ', signUp, true)}
+
+          {busy && <ActivityIndicator color={COLORS.purple} />}
+        </View>
       </SafeAreaView>
     );
   }
@@ -470,29 +551,42 @@ export default function App() {
   if (screen === 'home') {
     return (
       <SafeAreaView style={styles.container}>
-        <StatusBar barStyle="light-content" />
-
+        <StatusBar style="light" />
         <ScrollView contentContainerStyle={styles.content}>
           <Text style={styles.logo}>МОТОДЯНА</Text>
           <Text style={styles.subtitle}>ПОСЛЕДНИЙ ГАЗ</Text>
 
-          <View style={styles.panel}>
-            <Text style={styles.heading}>Совместный просмотр</Text>
-            <Text style={styles.muted}>
-              Привет, {user?.user_metadata?.username || user?.email}
-            </Text>
+          <View style={styles.card}>
+            <Text style={styles.heading}>Создать комнату</Text>
 
-            {field('Название комнаты', roomName, setRoomName)}
-            {button('Создать комнату', createRoom)}
+            <TextInput
+              style={styles.input}
+              placeholder="Название комнаты"
+              placeholderTextColor={COLORS.muted}
+              value={roomName}
+              onChangeText={setRoomName}
+            />
 
-            <View style={styles.separator} />
-
-            <Text style={styles.heading}>Войти в комнату</Text>
-            {field('Код приглашения', roomCode, setRoomCode)}
-            {button('Присоединиться', joinRoom, true)}
+            {renderButton('СОЗДАТЬ', createRoom)}
           </View>
 
-          {button('Выйти из аккаунта', signOut, true)}
+          <View style={styles.card}>
+            <Text style={styles.heading}>Присоединиться</Text>
+
+            <TextInput
+              style={styles.input}
+              placeholder="Код комнаты"
+              placeholderTextColor={COLORS.muted}
+              value={roomCode}
+              onChangeText={setRoomCode}
+              autoCapitalize="characters"
+            />
+
+            {renderButton('ВОЙТИ В КОМНАТУ', joinRoom)}
+          </View>
+
+          {renderButton('ВЫЙТИ ИЗ АККАУНТА', logout, true)}
+          {busy && <ActivityIndicator color={COLORS.purple} />}
         </ScrollView>
       </SafeAreaView>
     );
@@ -501,140 +595,151 @@ export default function App() {
   if (screen === 'room' && room) {
     return (
       <SafeAreaView style={styles.container}>
-        <StatusBar barStyle="light-content" />
+        <StatusBar style="light" />
 
-        <ScrollView
-          contentContainerStyle={styles.content}
-          keyboardShouldPersistTaps="handled"
+        <KeyboardAvoidingView
+          style={{ flex: 1 }}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         >
-          <View style={styles.header}>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.logoSmall}>МОТОДЯНА</Text>
-              <Text style={styles.muted}>{room.name}</Text>
-            </View>
+          <ScrollView
+            ref={scrollRef}
+            contentContainerStyle={styles.content}
+            keyboardShouldPersistTaps="handled"
+          >
+            <Text style={styles.logo}>МОТОДЯНА</Text>
+            <Text style={styles.heading}>{room.name}</Text>
 
-            <TouchableOpacity
-              style={styles.leaveButton}
-              onPress={leaveRoom}
-            >
-              <Text style={styles.buttonText}>Выйти</Text>
-            </TouchableOpacity>
-          </View>
-
-          <View style={styles.panel}>
-            <Text style={styles.heading}>Комната</Text>
-            <Text style={styles.code}>{room.code}</Text>
-            {button('Показать код приглашения', copyRoomCode, true)}
-          </View>
-
-          <View style={styles.panel}>
-            <Text style={styles.heading}>Совместный просмотр</Text>
-
-            {field('Ссылка на YouTube или MP4', mediaUrl, setMediaUrl)}
-
-            <View style={styles.row}>
-              <TouchableOpacity
-                style={[
-                  styles.choice,
-                  mediaType === 'youtube' && styles.choiceActive,
-                ]}
-                onPress={() => setMediaType('youtube')}
-              >
-                <Text style={styles.buttonText}>YouTube</Text>
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                style={[
-                  styles.choice,
-                  mediaType === 'mp4' && styles.choiceActive,
-                ]}
-                onPress={() => setMediaType('mp4')}
-              >
-                <Text style={styles.buttonText}>MP4</Text>
-              </TouchableOpacity>
-            </View>
-
-            {button('Установить видео', saveMedia)}
-
-            <View style={styles.playerPlaceholder}>
-              <Text style={styles.heading}>Плеер</Text>
+            <View style={styles.card}>
+              <Text style={styles.muted}>КОД КОМНАТЫ</Text>
+              <Text style={styles.roomCode}>{room.code}</Text>
               <Text style={styles.muted}>
-                {mediaUrl
-                  ? 'Ссылка сохранена для участников комнаты.'
-                  : 'Добавь ссылку на видео.'}
-              </Text>
-              <Text style={styles.muted}>
-                {mediaType.toUpperCase()}
+                Передай этот код второму участнику.
               </Text>
             </View>
 
-            {button(
-              playback.is_playing ? 'Пауза для всех' : 'Играть для всех',
-              () => updatePlayback(!playback.is_playing),
-              true
-            )}
-          </View>
+            <View style={styles.card}>
+              <Text style={styles.heading}>Совместный просмотр</Text>
 
-          <View style={styles.panel}>
-            <Text style={styles.heading}>Голос и видео</Text>
-            <VoiceChat
-              supabase={supabase}
-              roomId={room.id}
-              userId={user.id}
-            />
-          </View>
-
-          <View style={styles.panel}>
-            <Text style={styles.heading}>Общий чат</Text>
-
-            <View style={styles.chat}>
-              {messages.map(item => (
-                <View
-                  key={item.id}
+              <View style={styles.switchRow}>
+                <Pressable
                   style={[
-                    styles.message,
-                    item.user_id === user.id && styles.myMessage,
+                    styles.typeButton,
+                    mediaType === 'youtube' && styles.typeSelected,
                   ]}
+                  onPress={() => setMediaType('youtube')}
                 >
-                  <Text style={styles.messageAuthor}>
-                    {item.user_id === user.id ? 'Ты' : 'Участник'}
-                  </Text>
-                  <Text style={styles.messageText}>
-                    {item.content}
-                  </Text>
-                </View>
-              ))}
-            </View>
+                  <Text style={styles.buttonText}>YouTube</Text>
+                </Pressable>
 
-            <View style={styles.row}>
+                <Pressable
+                  style={[
+                    styles.typeButton,
+                    mediaType === 'mp4' && styles.typeSelected,
+                  ]}
+                  onPress={() => setMediaType('mp4')}
+                >
+                  <Text style={styles.buttonText}>MP4</Text>
+                </Pressable>
+              </View>
+
               <TextInput
-                style={[styles.input, styles.messageInput]}
-                placeholder="Написать сообщение..."
+                style={styles.input}
+                placeholder={
+                  mediaType === 'youtube'
+                    ? 'Ссылка на YouTube'
+                    : 'Прямая ссылка на MP4'
+                }
                 placeholderTextColor={COLORS.muted}
-                value={message}
-                onChangeText={setMessage}
-                onSubmitEditing={sendMessage}
+                value={mediaUrl}
+                onChangeText={setMediaUrl}
+                autoCapitalize="none"
               />
 
-              <TouchableOpacity
-                style={styles.sendButton}
-                onPress={sendMessage}
-              >
-                <Text style={styles.buttonText}>➤</Text>
-              </TouchableOpacity>
+              {renderButton('ОТКРЫТЬ ВИДЕО', startMedia)}
+
+              {playerHtml ? (
+                <>
+                  <View style={styles.player}>
+                    <WebView
+                      ref={webview}
+                      source={{ html: playerHtml }}
+                      javaScriptEnabled
+                      domStorageEnabled
+                      allowsInlineMediaPlayback
+                      mediaPlaybackRequiresUserAction={false}
+                      originWhitelist={['*']}
+                      mixedContentMode="always"
+                    />
+                  </View>
+
+                  <View style={styles.switchRow}>
+                    <Pressable
+                      style={styles.typeButton}
+                      onPress={() => sendPlayerCommand('play')}
+                    >
+                      <Text style={styles.buttonText}>ИГРАТЬ</Text>
+                    </Pressable>
+
+                    <Pressable
+                      style={styles.typeButton}
+                      onPress={() => sendPlayerCommand('pause')}
+                    >
+                      <Text style={styles.buttonText}>ПАУЗА</Text>
+                    </Pressable>
+                  </View>
+                </>
+              ) : (
+                <Text style={styles.muted}>
+                  Выбери видео, чтобы начать просмотр.
+                </Text>
+              )}
             </View>
-          </View>
-        </ScrollView>
+
+            <View style={styles.card}>
+              <Text style={styles.heading}>Голос и видеосвязь</Text>
+              <VoiceChat
+                supabase={supabase}
+                roomId={room.id}
+                userId={session.user.id}
+              />
+            </View>
+
+            <View style={styles.card}>
+              <Text style={styles.heading}>Сообщения</Text>
+
+              {messages.map((item, index) => (
+                <View key={item.id || index} style={styles.message}>
+                  <Text style={styles.messageAuthor}>
+                    {item.user_id === session.user.id ? 'Ты' : 'Участник'}
+                  </Text>
+                  <Text style={styles.messageText}>{item.content}</Text>
+                </View>
+              ))}
+
+              <View style={styles.chatInputRow}>
+                <TextInput
+                  style={[styles.input, { flex: 1, marginBottom: 0 }]}
+                  placeholder="Написать сообщение..."
+                  placeholderTextColor={COLORS.muted}
+                  value={messageText}
+                  onChangeText={setMessageText}
+                  onSubmitEditing={sendMessage}
+                />
+
+                <Pressable style={styles.sendButton} onPress={sendMessage}>
+                  <Text style={styles.buttonText}>➤</Text>
+                </Pressable>
+              </View>
+            </View>
+
+            {renderButton('ПОКИНУТЬ КОМНАТУ', leaveRoom, true)}
+          </ScrollView>
+        </KeyboardAvoidingView>
       </SafeAreaView>
     );
   }
 
-  return (
-    <SafeAreaView style={styles.center}>
-      <Text style={styles.muted}>Экран не найден</Text>
-      {button('На главную', () => setScreen('home'))}
-    </SafeAreaView>
-  );
+  return null;
 }
 
 const styles = StyleSheet.create({
@@ -642,163 +747,4 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: COLORS.bg,
   },
-  center: {
-    flex: 1,
-    backgroundColor: COLORS.bg,
-    justifyContent: 'center',
-    alignItems: 'center',
-    gap: 16,
-  },
-  auth: {
-    flex: 1,
-    justifyContent: 'center',
-    padding: 22,
-  },
-  content: {
-    padding: 18,
-    paddingBottom: 45,
-    gap: 16,
-  },
-  logo: {
-    color: COLORS.text,
-    fontSize: 36,
-    fontWeight: '900',
-    textAlign: 'center',
-    letterSpacing: 2,
-  },
-  logoSmall: {
-    color: COLORS.text,
-    fontSize: 21,
-    fontWeight: '900',
-  },
-  subtitle: {
-    color: COLORS.purple,
-    fontSize: 12,
-    fontWeight: '900',
-    textAlign: 'center',
-    letterSpacing: 5,
-    marginBottom: 25,
-  },
-  panel: {
-    backgroundColor: COLORS.panel,
-    borderRadius: 20,
-    padding: 17,
-    gap: 13,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-  },
-  heading: {
-    color: COLORS.text,
-    fontSize: 19,
-    fontWeight: '800',
-  },
-  muted: {
-    color: COLORS.muted,
-    fontSize: 13,
-  },
-  input: {
-    backgroundColor: COLORS.panel2,
-    color: COLORS.text,
-    borderRadius: 12,
-    paddingHorizontal: 14,
-    paddingVertical: 14,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    fontSize: 14,
-  },
-  button: {
-    backgroundColor: COLORS.purple2,
-    padding: 15,
-    borderRadius: 12,
-    alignItems: 'center',
-  },
-  secondaryButton: {
-    backgroundColor: COLORS.panel2,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-  },
-  buttonText: {
-    color: COLORS.text,
-    fontSize: 14,
-    fontWeight: '800',
-  },
-  separator: {
-    height: 1,
-    backgroundColor: COLORS.border,
-    marginVertical: 8,
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-  },
-  leaveButton: {
-    backgroundColor: COLORS.red,
-    padding: 12,
-    borderRadius: 10,
-  },
-  code: {
-    color: COLORS.purple,
-    fontSize: 30,
-    fontWeight: '900',
-    letterSpacing: 5,
-    textAlign: 'center',
-  },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  choice: {
-    flex: 1,
-    backgroundColor: COLORS.panel2,
-    padding: 13,
-    borderRadius: 10,
-    alignItems: 'center',
-  },
-  choiceActive: {
-    backgroundColor: COLORS.purple2,
-  },
-  playerPlaceholder: {
-    backgroundColor: '#08060D',
-    minHeight: 160,
-    borderRadius: 14,
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: 18,
-    gap: 8,
-  },
-  chat: {
-    gap: 9,
-    minHeight: 40,
-  },
-  message: {
-    backgroundColor: COLORS.panel2,
-    padding: 11,
-    borderRadius: 12,
-    alignSelf: 'flex-start',
-    maxWidth: '90%',
-  },
-  myMessage: {
-    alignSelf: 'flex-end',
-    backgroundColor: COLORS.purple2,
-  },
-  messageAuthor: {
-    color: '#D5B9FF',
-    fontSize: 11,
-    fontWeight: '800',
-    marginBottom: 4,
-  },
-  messageText: {
-    color: COLORS.text,
-    fontSize: 14,
-  },
-  messageInput: {
-    flex: 1,
-  },
-  sendButton: {
-    backgroundColor: COLORS.purple2,
-    padding: 15,
-    borderRadius: 12,
-  },
-});
+  load
