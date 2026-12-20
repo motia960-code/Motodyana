@@ -3,12 +3,17 @@
   "expo": {
     "name": "МОТОДЯНА",
     "slug": "motodyana",
-    "version": "0.2.0",
+    "version": "0.3.0",
     "orientation": "portrait",
     "userInterfaceStyle": "dark",
+    "icon": "./assets/icon.png",
     "android": {
       "package": "app.motodyana.watchparty",
-      "versionCode": 2
+      "versionCode": 3,
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/icon.png",
+        "backgroundColor": "#0B0813"
+      }
     },
     "extra": {
       "eas": {
