@@ -1,3 +1,4 @@
+
 name: Build Motodyana APK
 
 on:
@@ -24,6 +25,9 @@ jobs:
         with:
           eas-version: latest
           token: ${{ secrets.EXPO_TOKEN }}
+
+      - name: Link Expo project
+        run: eas init --force --non-interactive
 
       - name: Build APK
         run: eas build --platform android --profile preview --non-interactive
