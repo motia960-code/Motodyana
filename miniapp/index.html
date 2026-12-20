@@ -1,0 +1,168 @@
+
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <meta name="theme-color" content="#0b0813">
+  <title>МОТОДЯНА</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: #0b0813;
+      color: #fff;
+      font-family: Arial, sans-serif;
+      min-height: 100vh;
+    }
+    .app {
+      max-width: 520px;
+      margin: auto;
+      padding: 28px 20px;
+    }
+    .logo {
+      font-size: 30px;
+      font-weight: 900;
+      letter-spacing: 2px;
+    }
+    .subtitle {
+      color: #a58acb;
+      font-size: 11px;
+      letter-spacing: 4px;
+      margin-top: 6px;
+    }
+    .profile {
+      margin-top: 34px;
+      padding: 20px;
+      background: #171124;
+      border: 1px solid #34234c;
+      border-radius: 20px;
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+    .avatar {
+      width: 54px;
+      height: 54px;
+      border-radius: 50%;
+      background: linear-gradient(135deg,#a855f7,#4c1d95);
+      display: grid;
+      place-items: center;
+      font-size: 23px;
+      font-weight: bold;
+    }
+    .muted { color: #9c91ac; font-size: 13px; }
+    .section-title {
+      margin: 30px 0 14px;
+      font-size: 19px;
+      font-weight: bold;
+    }
+    .room {
+      padding: 20px;
+      border-radius: 18px;
+      background: #171124;
+      border: 1px solid #34234c;
+    }
+    input {
+      width: 100%;
+      background: #0e0a17;
+      color: white;
+      border: 1px solid #423052;
+      border-radius: 12px;
+      padding: 15px;
+      font-size: 15px;
+      outline: none;
+      margin-bottom: 12px;
+    }
+    button {
+      width: 100%;
+      padding: 16px;
+      border: 0;
+      border-radius: 13px;
+      background: linear-gradient(100deg,#9333ea,#6d28d9);
+      color: white;
+      font-size: 15px;
+      font-weight: bold;
+      margin-top: 10px;
+      cursor: pointer;
+    }
+    button.secondary {
+      background: #292039;
+      border: 1px solid #49345f;
+    }
+    .footer {
+      text-align: center;
+      color: #756985;
+      font-size: 11px;
+      margin-top: 40px;
+      letter-spacing: 2px;
+    }
+    #status {
+      color: #c4a4ef;
+      font-size: 13px;
+      margin-top: 14px;
+      text-align: center;
+    }
+  </style>
+</head>
+<body>
+  <main class="app">
+    <div class="logo">МОТОДЯНА</div>
+    <div class="subtitle">ПОСЛЕДНИЙ ГАЗ</div>
+
+    <section class="profile">
+      <div class="avatar" id="avatar">М</div>
+      <div>
+        <div id="username">Гость</div>
+        <div class="muted">Добро пожаловать!</div>
+      </div>
+    </section>
+
+    <div class="section-title">Совместный просмотр</div>
+
+    <section class="room">
+      <div class="muted">Создай комнату или присоединись к друзьям</div>
+      <button onclick="createRoom()">Создать комнату</button>
+      <div style="height:16px"></div>
+      <input id="roomCode" placeholder="Введи код комнаты">
+      <button class="secondary" onclick="joinRoom()">Войти в комнату</button>
+      <div id="status"></div>
+    </section>
+
+    <div class="footer">МОТОДЯНА · ПОСЛЕДНИЙ ГАЗ</div>
+  </main>
+
+  <script>
+    const tg = window.Telegram?.WebApp;
+    tg?.ready();
+    tg?.expand();
+
+    const user = tg?.initDataUnsafe?.user;
+
+    if (user) {
+      document.getElementById('username').textContent =
+        [user.first_name, user.last_name].filter(Boolean).join(' ');
+      document.getElementById('avatar').textContent =
+        (user.first_name || 'М').charAt(0).toUpperCase();
+    }
+
+    function showStatus(message) {
+      document.getElementById('status').textContent = message;
+    }
+
+    function createRoom() {
+      showStatus('Создание комнат пока подключается.');
+    }
+
+    function joinRoom() {
+      const code = document.getElementById('roomCode').value.trim();
+      if (!code) {
+        showStatus('Введи код комнаты.');
+        return;
+      }
+      showStatus('Подключение комнат пока настраивается.');
+    }
+  </script>
+</body>
+</html>
