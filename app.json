@@ -7,9 +7,28 @@
     "orientation": "portrait",
     "userInterfaceStyle": "dark",
     "icon": "./assets/icon.png",
+    "plugins": [
+      [
+        "@config-plugins/react-native-webrtc",
+        {
+          "microphonePermission": "МОТОДЯНА использует микрофон для голосового общения."
+        }
+      ],
+      [
+        "expo-audio",
+        {
+          "microphonePermission": "МОТОДЯНА использует микрофон для голосового общения."
+        }
+      ]
+    ],
     "android": {
       "package": "app.motodyana.watchparty",
       "versionCode": 3,
+      "permissions": [
+        "android.permission.RECORD_AUDIO",
+        "android.permission.MODIFY_AUDIO_SETTINGS",
+        "android.permission.INTERNET"
+      ],
       "adaptiveIcon": {
         "foregroundImage": "./assets/icon.png",
         "backgroundColor": "#0B0813"
