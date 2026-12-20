@@ -6,7 +6,7 @@
     "version": "0.4.0",
     "orientation": "portrait",
     "userInterfaceStyle": "dark",
-    "icon": "./assets/file_0000000054008212a193ceb62b527422.png"
+    "icon": "./assets/file_0000000054008212a193ceb62b527422.png",
     "plugins": [
       [
         "@config-plugins/react-native-webrtc",
@@ -33,7 +33,7 @@
         "android.permission.ACCESS_NETWORK_STATE"
       ],
       "adaptiveIcon": {
-        "foregroundImage": "./assets/icon.png",
+        "foregroundImage": "./assets/file_0000000054008212a193ceb62b527422.png",
         "backgroundColor": "#0B0813"
       }
     },
