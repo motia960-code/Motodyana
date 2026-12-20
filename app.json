@@ -3,7 +3,7 @@
   "expo": {
     "name": "МОТОДЯНА",
     "slug": "motodyana",
-    "version": "0.3.0",
+    "version": "0.4.0",
     "orientation": "portrait",
     "userInterfaceStyle": "dark",
     "icon": "./assets/icon.png",
@@ -11,23 +11,26 @@
       [
         "@config-plugins/react-native-webrtc",
         {
-          "microphonePermission": "МОТОДЯНА использует микрофон для голосового общения."
+          "cameraPermission": "МОТОДЯНА использует камеру для видеосвязи.",
+          "microphonePermission": "МОТОДЯНА использует микрофон для общения."
         }
       ],
       [
         "expo-audio",
         {
-          "microphonePermission": "МОТОДЯНА использует микрофон для голосового общения."
+          "microphonePermission": "МОТОДЯНА использует микрофон для общения."
         }
       ]
     ],
     "android": {
       "package": "app.motodyana.watchparty",
-      "versionCode": 3,
+      "versionCode": 4,
       "permissions": [
+        "android.permission.CAMERA",
         "android.permission.RECORD_AUDIO",
         "android.permission.MODIFY_AUDIO_SETTINGS",
-        "android.permission.INTERNET"
+        "android.permission.INTERNET",
+        "android.permission.ACCESS_NETWORK_STATE"
       ],
       "adaptiveIcon": {
         "foregroundImage": "./assets/icon.png",
