@@ -1,0 +1,10 @@
+{
+  "expo": {
+    "name": "МОТОДЯНА",
+    "slug": "motodyana",
+    "version": "0.2.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "dark",
+    "android": { "package": "app.motodyana.watchparty", "versionCode": 2 }
+  }
+}
